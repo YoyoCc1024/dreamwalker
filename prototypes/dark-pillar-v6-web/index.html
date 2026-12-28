@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>闇柱試作模型</title>
+<meta name="claude:search" content="A 3D viewer for the dark pillar of a first-person dream horror game. A tapered seven-sided black pillar grows between two walls with a slight uneven twist and a slow breathing swell whose speed and wavelength keep drifting. Dark green brush streams run over the black body and curl into Starry-Night style spirals, and black ink tongues with a faint green core lick out from the edges where the ink has spread, more with each roar.">
+<style>
+:root{color-scheme:dark;--bg:#1b2029;--ink:#d9e6ee;--dim:#9aabb5;--blue:#5b8cff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+header{position:fixed;top:0;left:0;right:0;padding:14px 18px;pointer-events:none;background:linear-gradient(#1b2029dd,#1b202900)}
+h1{margin:0;font-size:24px;line-height:1.1;font-weight:600;letter-spacing:.02em}
+p{margin:4px 0 0;color:var(--dim);font-size:14px;max-width:62ch}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:14px 14px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(#1b202900,#1b2029ee)}
+button{min-height:44px;padding:0 18px;border-radius:22px;border:1px solid #2b3d55;background:#0e1824;color:var(--ink);font:inherit;font-size:15px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+button.on{background:var(--blue);border-color:var(--blue);color:#06101f}
+#msg{position:fixed;inset:0;display:grid;place-items:center;color:var(--dim);pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<header><h1>闇柱 試作模型</h1><p>第六版（三改）：每條墨流各自忽快忽慢地沿柱子流；只有相鄰墨流速度差很多的交界才亮一條細細的綠線，其他全黑，輪廓透一點藍。墨暈開、又剛好有速度差很大的墨流碰到輪廓時，才偶爾噴出墨舌；吼的時候會多噴一些。黑色七角柱慢慢呼吸起伏，快慢和波長一直在變；墨暈到邊緣的地方會舔出墨舌，吼的時候一波墨沿著柱子推開，墨舌跟著湧出。拖曳可以轉視角。</p></header>
+<div id="msg">載入中…</div>
+<nav>
+<button id="grow">重新生長</button>
+<button id="done" class="on">長完的樣子</button>
+<button id="roar">吼一聲</button>
+<button id="snd">開聲音</button>
+</nav>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const msg=document.getElementById('msg');
+try{
+if(!window.THREE)throw new Error('3D 程式庫沒有載入');
+const canvas=document.getElementById('c');
+const mobile=/iPhone|iPad|Android/i.test(navigator.userAgent);
+const renderer=new THREE.WebGLRenderer({canvas,antialias:!mobile});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.outputEncoding=THREE.sRGBEncoding;
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x1b2029);
+scene.fog=new THREE.Fog(0x1b2029,8,18);
+const cam=new THREE.PerspectiveCamera(45,1,0.05,50);
+const controls=new THREE.OrbitControls(cam,canvas);
+controls.target.set(2,0,0);controls.enableDamping=true;controls.minDistance=0.8;controls.maxDistance=10;
+cam.position.set(2.4,1.0,4.6);
+
+// walls the pillar grows between
+const KEY=new THREE.Vector3(1.5,3,3).normalize(),RIM=new THREE.Vector3(3,1,-3).normalize();
+scene.add(new THREE.HemisphereLight(0x55677a,0x15191c,0.8));
+const key=new THREE.DirectionalLight(0x9db4ff,1.4);key.position.copy(KEY);scene.add(key);
+const stone=new THREE.MeshStandardMaterial({color:0x3a403f,roughness:0.95});
+const box=(w,h,d,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),stone);m.position.set(x,y,z);scene.add(m)};
+box(0.6,4,4,-0.3,0.6,0);box(0.6,4,4,4.3,0.6,0);box(5.2,0.2,4,2,-1.4,0);
+
+// ---- shape rules (the shaders use the same numbers) ----
+const L=4,R0=0.33,TAPER=0.09,MINF=0.5,TL=0.5,A0=0.35;
+const ss=(a,b,x)=>{const t=Math.min(Math.max((x-a)/(b-a),0),1);return t*t*(3-2*t)};
+const U={uTime:{value:0},uRoar:{value:0},uRoarT:{value:99},uRoarS:{value:2},uRate:{value:6*Math.PI/180},
+  uPh:{value:new THREE.Vector4(1.3,4.1,0.7,2.2)},uFront:{value:L},uLen:{value:L},uDone:{value:1},
+  uL0:{value:KEY},uC0:{value:new THREE.Vector3(0.85,0.95,1.0)},uL1:{value:RIM},uC1:{value:new THREE.Vector3(0.55,0.75,1.0)},uLick:{value:null}};
+const taperAt=s=>Math.max(Math.exp(-TAPER*Math.max(s,0)),MINF);
+const tw=s=>{const p=U.uPh.value;return U.uRate.value*(s-(Math.cos(0.8*s+p.x)-Math.cos(p.x))-0.15/2.3*(Math.cos(2.3*s+p.y)-Math.cos(p.y)))};
+function breath(s,t){
+  const p=U.uPh.value,c1=0.21*t+p.z,c2=-0.13*t+p.w;
+  const ph=3*s-(0.9/0.7)*Math.cos(0.7*s+c1)-(0.45/1.9)*Math.cos(1.9*s+c2)-(1.7*t-4*Math.cos(0.17*t+p.z)-1.5*Math.sin(0.29*t+1));
+  const amp=0.055*(0.6+0.4*Math.sin(0.5*s+0.11*t+p.w))+0.035*U.uRoar.value;
+  const fix=ss(0,0.6,s)*(1+(ss(0,0.6,U.uLen.value-s)-1)*U.uDone.value);
+  return 1+amp*Math.sin(ph)*fix;}
+function shapeAt(s,t){
+  const tip=U.uDone.value>0.5?1:Math.pow(Math.min(Math.max((U.uFront.value-s)/TL,0),1),0.7);
+  return taperAt(s)*breath(s,t)*tip;}
+
+const COMMON="// ---- shared by the pillar body and its ink tongues ----\nuniform float uTime;\nuniform float uRoar;    // 0..1, rises fast on a roar and fades\nuniform float uRoarT;   // seconds since the last roar\nuniform float uRoarS;   // where along the pillar that roar's ink wave starts (metres)\nuniform float uRate;    // average twist (radians per metre)\nuniform vec4 uPh;       // random phases of this pillar: twist x,y; breath z,w\nuniform float uFront;   // growth front (metres from the root)\nuniform float uLen;     // full length\nuniform float uDone;    // 1 once it has reached the far wall\n\n#define PI 3.14159265\n#define R0 0.33\n#define TAPER 0.09\n#define MINF 0.5\n#define TL 0.5\n#define NX 6.0\n#define SY 3.1\n#define PS 2.2          // the brushwork is painted at 1/PS of the q scale (bigger strokes)\n#define NXS (NX/PS)\n\nfloat h12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}\n// value noise that wraps every `per` cells in x (so it goes round the pillar without a seam)\nfloat vnP(vec2 p,float per){\n  vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);\n  float x0=mod(i.x,per),x1=mod(i.x+1.,per);\n  return mix(mix(h12(vec2(x0,i.y)),h12(vec2(x1,i.y)),u.x),mix(h12(vec2(x0,i.y+1.)),h12(vec2(x1,i.y+1.)),u.x),u.y);}\nfloat fbmP(vec2 p,float per){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vnP(p,per);p=p*2.+vec2(0.,17.3);per*=2.;a*=.5;}return s;}\n\nfloat taperAt(float s){return max(exp(-TAPER*max(s,0.)),MINF);}\n// twist angle at s: the rate itself rises and falls along the pillar\nfloat tw(float s){return uRate*(s-(cos(0.8*s+uPh.x)-cos(uPh.x))-0.15/2.3*(cos(2.3*s+uPh.y)-cos(uPh.y)));}\n// breathing: a slow swell that runs along the pillar; its wavelength and speed drift all the time\nfloat breath(float s,float t){\n  float c1=0.21*t+uPh.z,c2=-0.13*t+uPh.w;\n  float ph=3.0*s-(0.9/0.7)*cos(0.7*s+c1)-(0.45/1.9)*cos(1.9*s+c2)\n          -(1.7*t-4.0*cos(0.17*t+uPh.z)-1.5*sin(0.29*t+1.0));\n  float amp=0.055*(0.6+0.4*sin(0.5*s+0.11*t+uPh.w))+0.035*uRoar;\n  float fix=smoothstep(0.,0.6,s)*mix(1.,smoothstep(0.,0.6,uLen-s),uDone);\n  return 1.+amp*sin(ph)*fix;}\n// radius factor including the pointed head while growing\nfloat shapeAt(float s,float t){\n  float tip=uDone>0.5?1.:pow(clamp((uFront-s)/TL,0.,1.),0.7);\n  return taperAt(s)*breath(s,t)*tip;}\n\n// ---- where the ink has spread: slow drifting stains, plus a wave that runs out from each roar ----\nfloat spread(vec2 q,float s,float t){\n  float m=fbmP(vec2(q.x*0.5,q.y*0.3-t*0.05),NX*0.5);\n  m+=0.18*sin(q.y*0.45-t*0.21+3.*vnP(vec2(q.x*0.5,q.y*0.2),NX*0.5));\n  float d=abs(s-uRoarS)-1.5*uRoarT;\n  m+=0.55*exp(-d*d/0.06)*exp(-uRoarT/2.2);\n  return smoothstep(0.42,0.72,m);}\n\n// ---- Starry-Night brush streams that wind into spirals here and there ----\n// rotate the pattern round c; the turn dies out completely by 1.7*rad, so nearby cells never leave a seam\nvec2 twirlP(vec2 q,vec2 c,float rad,float a){\n  vec2 d=q-c;d.x=mod(d.x+NXS*0.5,NXS)-NXS*0.5;\n  float r=length(d)/(1.7*rad);\n  float k=a*pow(max(1.-r*r,0.),3.);float cs=cos(k),sn=sin(k);\n  return c+vec2(cs*d.x-sn*d.y,sn*d.x+cs*d.y);}\nvec2 warp(vec2 q,float t){\n  // three spiral cells round the pillar, one every 3 units along; some have a small counter-curl beside them\n  vec2 G=vec2(NXS/3.,3.4/PS);\n  vec2 cell=floor(q/G);\n  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){\n    vec2 c=cell+vec2(float(i),float(j));\n    float cx=mod(c.x,3.);\n    vec2 r=vec2(h12(vec2(cx,c.y)+11.1),h12(vec2(cx,c.y)+37.7));\n    float on=step(0.45,h12(vec2(cx,c.y)+5.3));\n    float sg=h12(vec2(cx,c.y)+71.)>0.5?1.:-1.;\n    vec2 ctr=(c+0.3+0.4*r)*G;\n    float rad=(0.62+0.3*r.y)/PS;\n    float a=sg*(5.5+1.5*r.x)*(0.8+0.2*sin(t*(0.3+0.2*r.y)+r.x*6.));\n    q=twirlP(q,ctr,rad,a*on);\n    q=twirlP(q,ctr+vec2(0.7*sg,1.0)/PS,0.32/PS,-sg*4.*on*step(0.5,r.y));\n  }\n  return q;}\n// Each band of paint flows along the pillar at its own pace, surging and easing on its own clock.\n// bandDisp = how far band k has flowed by time t; bandVel = its speed now (always forward).\nfloat bandSk(float k){return 0.35+1.3*h12(vec2(k,5.3));}\nfloat bandWk(float k){return 0.3+0.4*h12(vec2(k,6.1));}\nfloat bandDisp(float k,float t){float w=bandWk(k);return 0.17*bandSk(k)*(t+0.8/w*sin(w*t+6.283*h12(vec2(k,7.7))));}\nfloat bandVel(float k,float t){float w=bandWk(k);return bandSk(k)*(1.+0.8*cos(w*t+6.283*h12(vec2(k,7.7))));}\nfloat meander(float y){return (0.22*sin(y*PS*0.8+uPh.x)+0.1*sin(y*PS*2.1+2.))/PS;}\n// brush streams: bands that follow the flow; each band keeps one paint tone that drifts slowly along it,\n// so a stroke never breaks into blocks. Returns brightness 0..1 (a faint dark relief; green comes from shear).\nfloat strokes(vec2 q,float t){\n  float NB=20.;float bw=NXS/NB;\n  float b=(q.x+meander(q.y-0.17*t))/bw;float k=mod(floor(b),NB);float f=fract(b);\n  float y=(q.y-bandDisp(k,t))*PS;\n  float bh=h12(vec2(k,3.1));\n  float lvl=bh<0.5?0.15:(bh<0.8?0.5:0.9);\n  float drift=vnP(vec2(k*3.7,y*0.35),1e4)-0.5;\n  float tone=clamp(lvl+0.55*drift,0.,1.);\n  float rip=vnP(vec2(k*2.3,y*1.7-t*(0.4+0.6*h12(vec2(k,9.7)))),1e4);\n  tone*=0.4+0.8*rip*rip;\n  float w=0.74+0.3*(vnP(vec2(k*5.1,y*1.3),1e4)-0.5);\n  float body=smoothstep(w+0.12,w-0.12,abs(f-0.5)*2.);\n  float bris=0.86+0.14*sin(f*23.+4.*vnP(vec2(k,y*4.),1e4));\n  return mix(0.02,tone*bris,body);}\n// speed difference across the nearest band seam: x = |speed here - speed of the neighbour across the seam|, y = distance to that seam (band widths)\nvec2 seamDv(vec2 q,float t){\n  float NB=20.;float bw=NXS/NB;\n  float b=(q.x+meander(q.y-0.17*t))/bw;float k=mod(floor(b),NB);float f=fract(b);\n  float kn=mod(k+(f<0.5?-1.:1.),NB);\n  return vec2(abs(bandVel(k,t)-bandVel(kn,t)),min(f,1.-f));}\n// smooth version for the tongues: speed differences of the nearby seams, blended by distance, so it never jumps\nfloat seamDvSmooth(vec2 q,float t){\n  float NB=20.;float bw=NXS/NB;\n  float b=(q.x+meander(q.y-0.17*t))/bw;float k0=floor(b);float acc=0.,wt=0.;\n  for(int j=-1;j<=2;j++){float sj=k0+float(j);float w=pow(max(1.-abs(b-sj)/1.6,0.),2.);\n    acc+=w*abs(bandVel(mod(sj-1.,NB),t)-bandVel(mod(sj,NB),t));wt+=w;}\n  return acc/max(wt,1e-4);}\n// a thin hairline right on the seam, lit only when the two streams either side move at very different speeds\nfloat bandShear(vec2 q,float t){\n  vec2 sd=seamDv(q,t);\n  float line=1.-smoothstep(0.018,0.05,sd.y);\n  return smoothstep(1.0,2.0,sd.x)*line;}\n// shear round each spiral: the ring part way out turns against its surroundings, more so while the spiral tightens or loosens.\nfloat swirlShear(vec2 q,float t){\n  vec2 G=vec2(NXS/3.,3.4/PS);vec2 cell=floor(q/G);float sw=0.;\n  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){\n    vec2 c=cell+vec2(float(i),float(j));float cx=mod(c.x,3.);\n    vec2 r=vec2(h12(vec2(cx,c.y)+11.1),h12(vec2(cx,c.y)+37.7));\n    float on=step(0.45,h12(vec2(cx,c.y)+5.3));\n    vec2 ctr=(c+0.3+0.4*r)*G;float rad=(0.62+0.3*r.y)/PS;\n    vec2 d=q-ctr;d.x=mod(d.x+NXS*0.5,NXS)-NXS*0.5;\n    float rr=length(d)/(1.7*rad);float x=max(1.-rr*rr,0.);\n    float wv=0.3+0.2*r.y;\n    float rate=(5.5+1.5*r.x)*0.2*wv*abs(cos(t*wv+r.x*6.));\n    sw+=on*smoothstep(0.38,0.55,rr)*smoothstep(0.85,0.6,rr)*(0.15+rate);}\n  return smoothstep(0.3,0.9,sw);}\n";
+const src=s=>s.replace('__COMMON__',COMMON);
+
+// ---- the pillar: a seven-sided tube; the shader shapes, twists and paints it ----
+{
+  const pos=[],nor=[],uv=[],idx=[];const ds=0.04;let rings=0;
+  for(let s=-0.3;s<=L+0.3+1e-6;s+=ds){rings++;
+    for(let i=0;i<7;i++){const pa=A0+2*Math.PI*i/7,pb=pa+2*Math.PI/7,pn=pa+Math.PI/7;
+      for(const p of [pa,pb]){pos.push(s,R0*Math.cos(p),R0*Math.sin(p));nor.push(0,Math.cos(pn),Math.sin(pn));uv.push(p,s)}}}
+  for(let j=0;j<rings-1;j++)for(let i=0;i<7;i++){const a=j*14+2*i,b=a+1,c=a+14,d=b+14;idx.push(a,c,b,b,c,d)}
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);
+  const m=new THREE.Mesh(g,new THREE.RawShaderMaterial({uniforms:U,vertexShader:src("precision highp float;\nuniform mat4 modelMatrix,viewMatrix,projectionMatrix;\nattribute vec3 position;   // x = distance along the pillar; y,z = heptagon corner at radius R0\nattribute vec3 normal;     // face normal (local, untwisted)\nattribute vec2 uv;         // x = angle round the pillar (radians, unwrapped per face)\nvarying vec3 vN;varying vec3 vW;varying vec2 vQ;varying float vS;\n__COMMON__\nvoid main(){\n  float s=position.x;\n  float sd=min(s,uFront);\n  float k=shapeAt(s,uTime);\n  float a=tw(sd);float c=cos(a),sn=sin(a);\n  vec2 yz=position.yz*k;yz=vec2(c*yz.x-sn*yz.y,sn*yz.x+c*yz.y);\n  vec2 nz=vec2(c*normal.y-sn*normal.z,sn*normal.y+c*normal.z);\n  vec4 w=modelMatrix*vec4(sd,yz,1.);\n  vN=normalize(mat3(modelMatrix)*vec3(0.,nz));\n  vW=w.xyz;vS=sd;\n  vQ=vec2(uv.x/(2.*PI)*NX,sd*SY);\n  gl_Position=projectionMatrix*viewMatrix*w;}\n"),fragmentShader:src("precision highp float;\nuniform vec3 cameraPosition;\nuniform vec3 uL0,uC0,uL1,uC1;\nvarying vec3 vN;varying vec3 vW;varying vec2 vQ;varying float vS;\n__COMMON__\nvoid main(){\n  vec3 N=normalize(vN);vec3 V=normalize(cameraPosition-vW);\n  if(dot(N,V)<0.)N=-N;\n  float t=uTime;\n  vec2 q=warp(vQ/PS,t);\n  float st=strokes(q,t);\n  float m=spread(vQ,vS,t);\n  float v=st*(0.6+0.4*m);\n  vec3 blk=vec3(0.0030,0.0034,0.0034);\n  // body stays black with a faint dark brush relief\n  vec3 alb=mix(blk,vec3(0.011,0.013,0.013),smoothstep(0.06,0.75,v));\n  // green only as hairlines on seams with a big speed difference; inside a spiral that is tightening or loosening the seams shear harder\n  vec2 sd=seamDv(q,t);\n  float dv=sd.x+1.6*swirlShear(vQ/PS,t);\n  float sh=smoothstep(1.0,2.0,dv)*(1.-smoothstep(0.018,0.05,sd.y));\n  alb+=vec3(0.016,0.075,0.052)*sh;\n  \n  float d0=max(dot(N,uL0),0.),d1=max(dot(N,uL1),0.);\n  vec3 col=alb*(0.05+1.7*d0*uC0+0.9*d1*uC1);\n    col+=vec3(0.05,0.08,0.15)*pow(1.-abs(dot(N,V)),6.)*(0.35+0.65*max(d0,d1))*0.6;\n  gl_FragColor=vec4(pow(clamp(col,0.,1.),vec3(1./2.2)),1.);}\n"),side:THREE.DoubleSide}));
+  m.frustumCulled=false;scene.add(m);
+}
+
+// ---- ink tongues: two thin sheets along the pillar's outline, facing the camera; the shader plays a fire-and-smoke simulation on them ----
+const N=110,FW=0.42;
+const fPos=new Float32Array(N*4*3),fInfo=new Float32Array(N*4*4),fIdx=[];
+for(let sd=0;sd<2;sd++)for(let j=0;j<N-1;j++){const a=sd*N*2+2*j;fIdx.push(a,a+1,a+2,a+1,a+3,a+2)}
+const fGeo=new THREE.BufferGeometry();
+fGeo.setAttribute('position',new THREE.BufferAttribute(fPos,3).setUsage(THREE.DynamicDrawUsage));
+fGeo.setAttribute('info',new THREE.BufferAttribute(fInfo,4).setUsage(THREE.DynamicDrawUsage));fGeo.setIndex(fIdx);
+const fMat=new THREE.RawShaderMaterial({uniforms:U,vertexShader:"precision highp float;\nuniform mat4 modelMatrix,viewMatrix,projectionMatrix;\nattribute vec3 position;  // world position of the fin vertex (built each frame on the CPU)\nattribute vec4 info;      // x = s along the pillar, y = side (-1/1), z = local angle at the silhouette, w = metres out from the silhouette\nvarying vec4 vInfo;\nvoid main(){vInfo=info;gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);}\n",fragmentShader:src("precision highp float;\nuniform sampler2D uLick;\nvarying vec4 vInfo;\n__COMMON__\n// fire played back from a 2D fluid simulation: R = heat, G = ink smoke. 48 looping frames, 4 x 12 atlas of 384 x 96.\nvec2 lickTile(float f,float u,float pv){\n  float c=mod(f,4.),r=floor(f/4.);\n  vec2 uv=vec2((c+clamp(fract(u),0.0015,0.9985))/4.,(r*96.+clamp(pv,0.5,95.5))/1152.);\n  return texture2D(uLick,uv).rg;}\nvec2 lick(float u,float pv,float fr){\n  if(pv>95.||pv<0.)return vec2(0.);\n  float f0=floor(fr);float w=fract(fr);\n  return mix(lickTile(f0,u,pv),lickTile(mod(f0+1.,48.),u,pv),w)*smoothstep(95.,78.,pv);}\nvoid main(){\n  float s=vInfo.x,sd=vInfo.y,d=vInfo.w;float t=uTime;\n  vec2 q=vec2(vInfo.z/(2.*PI)*NX,s*SY);\n  float m=spread(q,s,t);\n  // a tongue erupts only where the ink has spread far AND two streams sliding past each other at very different speeds reach the edge;\n  // a roar throws more. Averaged over a short stretch so tongues swell and fade instead of switching on and off.\n  float e=0.;\n  for(int i=0;i<4;i++){float o=(float(i)-1.5)*0.09*SY;vec2 qq=(q+vec2(0.,o))/PS;e+=smoothstep(0.85,1.7,seamDvSmooth(warp(qq,t),t)+1.6*swirlShear(qq,t));}\n  e*=0.25;\n  float g=clamp(smoothstep(0.42,0.75,m)*e*(1.+0.6*uRoar)+0.4*uRoar*m,0.,1.2);\n  float gate=smoothstep(0.12,0.6,g);\n  float K=230.;\n  vec2 fl=lick(s*K/384.+(sd>0.?0.37:0.),(d/(0.35+0.65*g))*K+1.,mod(t*18.+(sd>0.?23.:0.),48.));\n  fl*=gate;\n  float ends=smoothstep(0.,0.25,s)*smoothstep(0.,0.25,uFront-s)*mix(1.,smoothstep(0.,0.25,uLen-s),uDone);\n  fl*=ends;\n  float smoke=smoothstep(0.02,0.22,fl.y)*0.95;\n  float h1=smoothstep(0.15,0.85,fl.x)*0.85,h2=smoothstep(0.7,1.,fl.x)*0.55;\n  vec3 c=vec3(0.002,0.003,0.003);\n  c=mix(c,vec3(0.010,0.012,0.014),h1);\n  c=mix(c,vec3(0.035,0.045,0.06),h2);\n  float a=max(smoke,max(h1,h2));\n  if(a<0.004)discard;\n  gl_FragColor=vec4(pow(c,vec3(1./2.2)),a);}\n"),transparent:true,depthWrite:false,side:THREE.DoubleSide});
+const fMesh=new THREE.Mesh(fGeo,fMat);fMesh.frustumCulled=false;fMesh.renderOrder=5;fMesh.visible=false;scene.add(fMesh);
+const lickImg=new Image();
+lickImg.onload=()=>{const t=new THREE.Texture(lickImg);t.flipY=false;t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;t.needsUpdate=true;U.uLick.value=t;fMesh.visible=true};
+lickImg.onerror=()=>{msg.textContent='墨舌的貼圖沒有載入，只顯示柱身'};
+lickImg.src='tex_lick.jpg';
+const cy=new Float64Array(7),cz=new Float64Array(7);
+function updateFins(){
+  const t=U.uTime.value,top=Math.min(U.uFront.value,L);const c=cam.position;
+  for(let sd=0;sd<2;sd++){const sg=sd?1:-1;let prev=null;
+    for(let j=0;j<N;j++){const s=top*j/(N-1);
+      const k=shapeAt(s,t),a=tw(Math.min(s,U.uFront.value));
+      // side direction = axis x view, in the y-z plane
+      let vy=c.y,vz=c.z;let dy=-vz,dz=vy;const ln=Math.hypot(dy,dz)||1;dy=dy/ln*sg;dz=dz/ln*sg;
+      let h=-1e9;for(let i=0;i<7;i++){const p=A0+2*Math.PI*i/7+a;const v=R0*k*(Math.cos(p)*dy+Math.sin(p)*dz);if(v>h)h=v}
+      let th=Math.atan2(dz,dy)-a;if(prev!==null)th=prev+((((th-prev+Math.PI)%(2*Math.PI))+2*Math.PI)%(2*Math.PI)-Math.PI);prev=th;
+      const b=(sd*N*2+2*j);
+      fPos.set([s,dy*h*0.97,dz*h*0.97],b*3);fInfo.set([s,sg,th,-0.03*h],b*4);
+      fPos.set([s,dy*(h+FW),dz*(h+FW)],(b+1)*3);fInfo.set([s,sg,th,FW],(b+1)*4);}}
+  fGeo.attributes.position.needsUpdate=true;fGeo.attributes.info.needsUpdate=true;
+}
+
+// ---- growth and roars ----
+let speed=1.5,state='done',roarAt=-99,nextRoar=1,ac=null,sound=false,clock=0;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function roar(now){roarAt=now;const top=state==='done'?L:U.uFront.value;U.uRoarS.value=rnd(0.3,Math.max(0.4,top-0.3));if(sound&&ac)growl()}
+function burstAt(now){const t=now-roarAt;if(t<0)return 0;return t<0.12?t/0.12:Math.exp(-(t-0.12)/1.1)}
+function growl(){
+  const t=ac.currentTime,out=ac.createGain();out.gain.setValueAtTime(0.0001,t);out.gain.exponentialRampToValueAtTime(0.5,t+0.08);out.gain.exponentialRampToValueAtTime(0.0001,t+1.4);out.connect(ac.destination);
+  const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.setValueAtTime(420,t);lp.frequency.exponentialRampToValueAtTime(120,t+1.3);lp.connect(out);
+  const o=ac.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(58,t);o.frequency.exponentialRampToValueAtTime(38,t+1.3);
+  const lfo=ac.createOscillator(),lg=ac.createGain();lfo.frequency.value=13;lg.gain.value=9;lfo.connect(lg);lg.connect(o.frequency);
+  const n=ac.createBufferSource(),b=ac.createBuffer(1,ac.sampleRate*1.5,ac.sampleRate),d=b.getChannelData(0);let x=0;
+  for(let i=0;i<d.length;i++){x=(x+0.02*(Math.random()*2-1))/1.02;d[i]=x*3}
+  n.buffer=b;const ng=ac.createGain();ng.gain.value=0.6;n.connect(ng);ng.connect(lp);o.connect(lp);
+  o.start(t);lfo.start(t);n.start(t);o.stop(t+1.5);lfo.stop(t+1.5);n.stop(t+1.5);
+}
+const btn={grow:document.getElementById('grow'),done:document.getElementById('done'),roar:document.getElementById('roar'),snd:document.getElementById('snd')};
+function newPillar(){const p=U.uPh.value;p.set(rnd(0,6.28),rnd(0,6.28),rnd(0,6.28),rnd(0,6.28));U.uRate.value=rnd(4,8)*Math.PI/180}
+btn.grow.onclick=()=>{newPillar();state='grow';U.uFront.value=0.05;U.uDone.value=0;nextRoar=clock+0.3;btn.done.classList.remove('on');btn.grow.classList.add('on')};
+btn.done.onclick=()=>{state='done';U.uFront.value=L;U.uDone.value=1;btn.grow.classList.remove('on');btn.done.classList.add('on')};
+btn.roar.onclick=()=>roar(clock);
+btn.snd.onclick=()=>{
+  try{if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();ac.resume();sound=!sound;btn.snd.classList.toggle('on',sound);btn.snd.textContent=sound?'關聲音':'開聲音';if(sound)roar(clock)}
+  catch(e){btn.snd.textContent='無法播放聲音'}
+};
+
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?62:45;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+let last=performance.now();msg.remove();
+renderer.setAnimationLoop(t=>{
+  const dt=Math.min((t-last)/1000,0.05);last=t;clock+=dt;
+  if(state==='grow'){
+    U.uFront.value=Math.min(U.uFront.value+speed*dt,L);
+    if(clock>=nextRoar){roar(clock);nextRoar=clock+rnd(0.7,2)}
+    if(U.uFront.value>=L){state='done';U.uDone.value=1;btn.grow.classList.remove('on');btn.done.classList.add('on')}
+  }else if(clock>=nextRoar){roar(clock);nextRoar=clock+rnd(4,9)}
+  U.uTime.value=clock;U.uRoar.value=burstAt(clock);U.uRoarT.value=Math.max(clock-roarAt,0);
+  updateFins();
+  controls.update();renderer.render(scene,cam);
+});
+}catch(e){msg.textContent='這台裝置無法顯示 3D：'+e.message}
+}
+</script>
+</body>
+</html>

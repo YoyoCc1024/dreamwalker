@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#020403">
+<title>沉夢行者・扭曲手感灰盒</title>
+<meta name="claude:search" content="A phone-first grey-box game prototype that tests one touch mechanic: twisting a dark dream world instead of attacking. A pale walker sinks automatically while round creatures crawl up; the player swipes to tear ink cracks, holds and drags to fold the ground and fling creatures into each other, or pinches to close the walls. Dark green-black screen lit only by a small blue light; simple shapes, Traditional Chinese text.">
+<!--
+一頁設計單（灰盒版，只測核心動詞）
+- 核心動詞：扭（用手指扭曲夢境本身，自己不直接攻擊）
+  · 撕：一指快速劃過地面 → 撕出墨淵裂縫，踩上去的會跌落
+  · 折：一指按住不動約 0.17 秒再拖 → 抓起那塊地面，上面的東西跟著走，放手時甩出去，高速互撞或撞牆就碎
+  · 合：兩指左右捏合 → 那一段的牆壁合攏，捏到底夾碎中間所有東西
+- 核心取捨：扭得越大越省事，但掉理智；扭錯會把自己的路也弄斷（掉進自己的裂縫、被自己合攏的牆夾、被自己甩去撞牆）
+- 主導策略假說：只用「撕」一招會不會就夠？要看試玩
+- 資訊模型：只有藍光範圍內看得清楚；光外只剩微弱的眼睛
+- 理智：大幅扭曲、光裡有怪物時會掉；越低，敵人傷害越高。正面效果刻意未定（等玩法出來再設計）
+- 這版不做：關卡、拉萊耶決戰、正式美術與音樂、強化
+-->
+<style>
+html,body{margin:0;height:100%;background:#020403;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;color:#cfe8dc}
+#wrap{position:fixed;inset:0;display:flex;justify-content:center;background:#020403}
+#c{display:block;touch-action:none}
+.btns{position:fixed;top:calc(env(safe-area-inset-top) + 52px);right:max(8px,env(safe-area-inset-right));display:flex;flex-direction:column;gap:8px;z-index:5}
+.btns button,.ov button{font:inherit;color:#cfe8dc;background:rgba(20,40,32,.72);border:1px solid rgba(110,170,140,.45);border-radius:12px;min-width:48px;min-height:48px;padding:0 10px;font-size:14px}
+.btns button:active,.ov button:active{background:rgba(40,80,64,.9)}
+.ov{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(2,5,4,.86);padding:calc(env(safe-area-inset-top) + 16px) 18px calc(env(safe-area-inset-bottom) + 16px);box-sizing:border-box;overflow:auto}
+.ov{touch-action:pan-y}
+.card{max-width:420px;width:100%;margin:auto}
+.ov h1{margin:0 0 4px;font-size:30px;letter-spacing:4px;color:#e4f4ea}
+.ov .sub{margin:0 0 14px;color:#7fae98;font-size:14px}
+.ov p{margin:8px 0;line-height:1.55;font-size:15px}
+.g{display:flex;gap:12px;align-items:center;margin:10px 0;padding:10px 12px;background:rgba(20,40,32,.55);border-radius:12px}
+.g b{font-size:22px;color:#9fd8ff;min-width:28px;text-align:center}
+.g span{font-size:14px;line-height:1.45}
+.ov .go{display:block;width:100%;margin-top:14px;min-height:56px;font-size:19px;background:rgba(40,90,160,.55);border-color:rgba(120,180,255,.6)}
+.ov .alt{display:block;width:100%;margin-top:10px}
+.note{color:#7fae98;font-size:13px}
+table.st{width:100%;border-collapse:collapse;margin:10px 0;font-size:15px}
+table.st td{padding:6px 4px;border-bottom:1px solid rgba(110,170,140,.18)}
+table.st td:last-child{text-align:right;color:#e4f4ea}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c"></canvas></div>
+<div class="btns hidden" id="btns">
+  <button id="bPause">暫停</button>
+  <button id="bLight">燈：中</button>
+  <button id="bMute">聲：開</button>
+</div>
+
+<div class="ov" id="ovStart"><div class="card">
+  <h1>沉夢行者</h1>
+  <p class="sub">灰盒試作：只測「扭」的手感</p>
+  <p>你被舊日支配者拖進祂的夢。你會自己往下沉，深潛者會從黑暗裡爬上來。你不能出手，只能扭曲夢境。</p>
+  <div class="g"><b>撕</b><span>一指<strong>快速劃過</strong>地面，撕出墨淵裂縫。走上去的都會跌下去。</span></div>
+  <div class="g"><b>折</b><span>一指<strong>按住不動一下</strong>，地面被抓起來後再拖。上面的東西跟著走，放手會甩出去，撞在一起或撞牆就碎。</span></div>
+  <div class="g"><b>合</b><span><strong>兩指左右捏合</strong>，那一段的牆壁會合攏，捏到底就夾碎中間的一切。</span></div>
+  <p class="note">扭得越大越掉理智，光裡有怪物也會掉。理智越低，被咬越痛。小心別撕斷自己的路。撐過 5 分鐘就醒了。</p>
+  <button class="go" id="bStart">開始</button>
+</div></div>
+
+<div class="ov hidden" id="ovEnd"><div class="card">
+  <h1 id="eTitle">醒了</h1>
+  <p class="sub" id="eSub"></p>
+  <table class="st" id="eStats"></table>
+  <p class="note" id="eNote"></p>
+  <button class="go" id="bAgain">再沉一次</button>
+  <button class="alt" id="bHelp">看操作說明</button>
+</div></div>
+
+<div class="ov hidden" id="ovPause"><div class="card" style="text-align:center">
+  <h1 id="pTitle">暫停</h1>
+  <button class="go" id="bResume">繼續</button>
+</div></div>
+
+<script>
+"use strict";
+// ---------- 畫布 ----------
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const dk=document.createElement('canvas'),dctx=dk.getContext('2d');
+let W=390,H=844,DPR=1,S=1;
+function resize(){
+  DPR=Math.min(2,window.devicePixelRatio||1);
+  W=Math.min(window.innerWidth,520);H=window.innerHeight;S=W/390;
+  cv.width=dk.width=Math.round(W*DPR);cv.height=dk.height=Math.round(H*DPR);
+  cv.style.width=W+'px';cv.style.height=H+'px';
+}
+window.addEventListener('resize',resize);resize();
+
+// ---------- 儲存（讀不到也能玩） ----------
+const store={get(k,d){try{const v=localStorage.getItem('dw_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('dw_'+k,JSON.stringify(v))}catch(e){}}};
+
+// ---------- 聲音（很簡單，只為了手感） ----------
+let AC=null,master=null,muted=store.get('muted',false),voices=0;
+function ac(){
+  try{
+    if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();const comp=AC.createDynamicsCompressor();master=AC.createGain();master.gain.value=muted?0:0.55;master.connect(comp);comp.connect(AC.destination);}
+    if(AC.state==='suspended')AC.resume();
+  }catch(e){AC=null}
+}
+function env(g,t,a,d,v){g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(v,t+a);g.gain.exponentialRampToValueAtTime(0.0001,t+a+d);}
+function sNoise(dur,f,q,vol,f2){
+  if(!AC||muted||voices>14)return;voices++;
+  const t=AC.currentTime,n=Math.ceil(AC.sampleRate*dur),b=AC.createBuffer(1,n,AC.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<n;i++)d[i]=Math.random()*2-1;
+  const s=AC.createBufferSource();s.buffer=b;const bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.setValueAtTime(f,t);if(f2)bp.frequency.exponentialRampToValueAtTime(f2,t+dur);bp.Q.value=q;
+  const g=AC.createGain();env(g,t,0.008,dur,vol);s.connect(bp);bp.connect(g);g.connect(master);s.start(t);s.stop(t+dur+0.05);s.onended=()=>voices--;
+}
+function sTone(f,dur,vol,f2,type){
+  if(!AC||muted||voices>14)return;voices++;
+  const t=AC.currentTime,g=AC.createGain();env(g,t,0.01,dur,vol);g.connect(master);
+  [1,2].forEach((m,i)=>{const o=AC.createOscillator();o.type=type||'sine';o.frequency.setValueAtTime(f*m,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2*m,t+dur);const og=AC.createGain();og.gain.value=i?0.35:1;o.connect(og);og.connect(g);o.start(t);o.stop(t+dur+0.05);if(!i)o.onended=()=>voices--;});
+}
+const SFX={
+  tear(){sNoise(0.22,1400,1.2,0.35,500)},
+  grab(){sTone(70,0.18,0.5)},
+  fling(){sNoise(0.15,600,0.8,0.25,1600)},
+  fall(){sTone(320,0.45,0.22,70)},
+  crush(){sNoise(0.18,220,0.9,0.5);sTone(62,0.22,0.5)},
+  snap(){sNoise(0.35,160,0.7,0.7);sTone(48,0.4,0.7)},
+  hurt(){sTone(110,0.25,0.45,80,'triangle')},
+};
+
+// ---------- 世界 ----------
+const T={walk:42,grabDelay:170,moveTol:12,foldR:100,crackW:22,crackLife:5.5,crackClose:2.6,maxCrack:320,flyV:60,smash:150,wallSmash:170,band:70};
+function cx(y){return W/2+W*0.12*Math.sin(y/430)+W*0.05*Math.sin(y/157+1.3);}
+function hw(y){return W*0.36+W*0.04*Math.sin(y/290);}
+let pinches=[];
+function squeeze(y){let s=0;for(const p of pinches){const d=(y-p.cy)/(p.band);if(d>-1&&d<1){const f=0.5+0.5*Math.cos(d*Math.PI);s=Math.max(s,p.close*f);}}return s;}
+function effHW(y){return hw(y)*(1-0.96*squeeze(y));}
+
+let G=null; // 一局的狀態
+let lightIdx=store.get('light',1);const LIGHTS=[{n:'小',r:110},{n:'中',r:150},{n:'大',r:205}];
+let paused=false,running=false,countdown=0,hitstop=0,shake=0;
+let twistSeq=0;
+
+function newGame(){
+  G={t:0,camY:0,
+    wk:{x:W/2,y:0,vx:0,vy:0,r:12*S,hp:16,inv:0,held:false},
+    san:100,sanMin:100,enemies:[],cracks:[],folds:[],floats:[],parts:[],
+    spawnT:2,group:0,hint:null,hintT:0,
+    twists:{},stats:{fall:0,smash:0,pinch:0,best:0,self:0,tear:0,fold:0,pin:0,misTear:0,misFold:0,hurt:0},
+    over:false};
+  pinches=[];G.wk.y=0;G.camY=G.wk.y-H*0.3;
+}
+
+// ---------- 小工具 ----------
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const hyp=Math.hypot;
+function smooth(x){x=clamp(x,0,1);return x*x*(3-2*x);}
+function segDist(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,l=dx*dx+dy*dy;let t=l?((px-ax)*dx+(py-ay)*dy)/l:0;t=clamp(t,0,1);return hyp(px-ax-dx*t,py-ay-dy*t);}
+function polyDist(x,y,pts){let m=1e9;for(let i=1;i<pts.length;i++){const d=segDist(x,y,pts[i-1].x,pts[i-1].y,pts[i].x,pts[i].y);if(d<m)m=d;}if(pts.length===1)m=hyp(x-pts[0].x,y-pts[0].y);return m;}
+function sanMult(){return 1+2*(1-G.san/100);} // 理智 100→×1，0→×3
+function loseSan(v){G.san=clamp(G.san-v,0,100);if(G.san<G.sanMin)G.sanMin=G.san;}
+function newTwist(kind){const id=++twistSeq;G.twists[id]={kind,k:0,float:null};return id;}
+function floatText(x,y,txt,col,big){const f={x,y,txt,col:col||'#e4f4ea',t:0,big:!!big};G.floats.push(f);return f;}
+function splat(x,y,n,col){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=40+Math.random()*160;G.parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:0,l:0.5+Math.random()*0.5,r:(2+Math.random()*3)*S,col:col||'#0a1510'});}}
+function vib(ms){try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}}
+
+// ---------- 敵人 ----------
+function spawnGroup(n,hint){
+  const y=G.camY+H+30*S;const c=cx(y);const ox=c+(Math.random()*2-1)*hw(y)*0.5;
+  for(let i=0;i<n;i++){const a=Math.random()*6.28,d=Math.random()*38*S;
+    G.enemies.push({x:ox+Math.cos(a)*d,y:y+Math.sin(a)*d+i*4,vx:0,vy:0,r:(10+Math.random()*3)*S,sp:(30+Math.random()*10)*S,st:'walk',t:0,tw:0,wob:Math.random()*6});}
+  if(hint){G.hint=hint;G.hintT=7;}
+}
+function kill(e,kind,tw){
+  if(e.st==='fall'||e.st==='dead')return;
+  e.st=kind==='fall'?'fall':'dead';e.t=0;
+  if(kind==='fall'){G.stats.fall++;SFX.fall();}else{G.stats[kind]++;SFX.crush();splat(e.x,e.y,8);}
+  if(kind!=='fall')vib(12);
+  const t=G.twists[tw];
+  if(t){t.k++;if(t.k>=2){if(t.float&&t.float.t<1.2){t.float.txt='一扭 ×'+t.k;t.float.t=0;t.float.x=e.x;t.float.y=e.y;}else t.float=floatText(e.x,e.y,'一扭 ×'+t.k,'#9fd8ff',true);
+      if(t.k>G.stats.best)G.stats.best=t.k;if(t.k>=3)hitstop=0.06;}}
+}
+function hurtWalker(dmg,self,msg){
+  const w=G.wk;if(w.inv>0||G.over)return;
+  w.hp=Math.max(0,w.hp-dmg);w.inv=self?1.4:0.9;G.stats.hurt++;SFX.hurt();vib(40);
+  if(self){G.stats.self++;floatText(w.x,w.y-20*S,msg||'扭到自己了','#ff9a8a',true);}
+  else floatText(w.x,w.y-20*S,'-'+dmg.toFixed(1),'#ff9a8a');
+  if(w.hp<=0)endGame(false);
+}
+
+// ---------- 輸入 ----------
+const ptrs=new Map();let gest=null;
+function toLocal(ev){const r=cv.getBoundingClientRect();return{x:ev.clientX-r.left,y:ev.clientY-r.top};}
+cv.addEventListener('pointerdown',ev=>{
+  ev.preventDefault();ac();if(!running||paused||countdown>0||G.over)return;
+  try{cv.setPointerCapture(ev.pointerId)}catch(e){}
+  const p=toLocal(ev);const now=performance.now();
+  ptrs.set(ev.pointerId,{x:p.x,y:p.y,x0:p.x,y0:p.y,t0:now,lx:p.x,ly:p.y,lt:now,vx:0,vy:0});
+  if(ptrs.size===1){gest={type:'pending',id:ev.pointerId};}
+  else if(ptrs.size===2){startPinch();}
+},{passive:false});
+cv.addEventListener('pointermove',ev=>{
+  const q=ptrs.get(ev.pointerId);if(!q)return;ev.preventDefault();
+  const p=toLocal(ev),now=performance.now(),dt=Math.max(1,now-q.lt)/1000;
+  const ivx=(p.x-q.lx)/dt,ivy=(p.y-q.ly)/dt;q.vx=q.vx*0.4+ivx*0.6;q.vy=q.vy*0.4+ivy*0.6;
+  q.lx=q.x=p.x;q.ly=q.y=p.y;q.lt=now;
+  if(!gest)return;
+  if(gest.type==='pending'&&gest.id===ev.pointerId){
+    if(hyp(p.x-q.x0,p.y-q.y0)>T.moveTol*S){
+      if(now-q.t0<T.grabDelay)startTear(q);else startFold(q);
+    }
+  }
+  if(gest.type==='tear'&&gest.id===ev.pointerId)extendTear(q);
+  if(gest.type==='fold'&&gest.id===ev.pointerId)moveFold(q);
+  if(gest.type==='pinch')movePinch();
+},{passive:false});
+function up(ev){
+  const q=ptrs.get(ev.pointerId);if(!q)return;
+  if(gest){
+    if(gest.type==='tear'&&gest.id===ev.pointerId)endTear();
+    else if(gest.type==='fold'&&gest.id===ev.pointerId)endFold(q);
+    else if(gest.type==='pinch')endPinch();
+    else if(gest.type==='pending')gest=null;
+  }
+  ptrs.delete(ev.pointerId);if(ptrs.size===0)gest=null;
+}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('lostpointercapture',up);
+
+function checkPending(){ // 按住不動到時間 → 抓起地面
+  if(!gest||gest.type!=='pending')return;const q=ptrs.get(gest.id);if(!q)return;
+  if(performance.now()-q.t0>=T.grabDelay)startFold(q);
+}
+
+// 撕
+function startTear(q){
+  const id=newTwist('tear');G.stats.tear++;
+  const c={id,pts:[{x:q.x0,y:q.y0+G.camY}],t:0,len:0,done:false,life:0,w:0};
+  G.cracks.push(c);gest={type:'tear',id:gest.id,c};SFX.tear();extendTear(q);
+}
+function extendTear(q){
+  const c=gest.c;if(c.len>=T.maxCrack*S)return;
+  const last=c.pts[c.pts.length-1],nx=q.x,ny=q.y+G.camY,d=hyp(nx-last.x,ny-last.y);
+  if(d<6*S)return;
+  const add=Math.min(d,T.maxCrack*S-c.len);const k=add/d;
+  c.pts.push({x:last.x+(nx-last.x)*k,y:last.y+(ny-last.y)*k});c.len+=add;loseSan(add/(25*S));
+}
+function endTear(){const c=gest.c;c.done=true;if(c.len<30*S)G.stats.misTear++;gest=null;}
+
+// 折
+function startFold(q){
+  const id=newTwist('fold');G.stats.fold++;
+  const P={x:q.x0,y:q.y0+G.camY},R=T.foldR*S,att=[];
+  for(const e of G.enemies){if(e.st==='fall'||e.st==='dead')continue;const d=hyp(e.x-P.x,e.y-P.y);if(d<R){const w=smooth(1-d/R)*0.85+0.15;att.push({e,w,ox:e.x,oy:e.y});e.st='held';e.tw=id;}}
+  const wk=G.wk,dw=hyp(wk.x-P.x,wk.y-P.y);if(dw<R){const w=smooth(1-dw/R)*0.85+0.15;att.push({e:wk,w,ox:wk.x,oy:wk.y,isW:true});wk.held=true;}
+  const f={id,P,R,D:{x:0,y:0},cam0:G.camY,att,cost:0,lx:q.x0,ly:q.y0,active:true,t:0};
+  G.folds.push(f);gest={type:'fold',id:gest.id,f};SFX.grab();vib(10);
+  moveFold(q);
+}
+function moveFold(q){
+  const f=gest.f;const step=hyp(q.x-f.lx,q.y-f.ly);f.lx=q.x;f.ly=q.y;
+  const c=Math.min(step/(18*S),Math.max(0,15-f.cost));f.cost+=c;loseSan(c);
+  f.D.x=q.x-q.x0;f.D.y=q.y-q.y0;
+}
+function applyFold(f,dt){ // 每幀把被抓的東西貼到手指位置
+  const cd=G.camY-f.cam0;
+  for(const a of f.att){const nx=a.ox+f.D.x*a.w,ny=a.oy+(f.D.y+cd)*a.w;
+    a.e.vx=(nx-a.e.x)/Math.max(dt,1e-3);a.e.vy=(ny-a.e.y)/Math.max(dt,1e-3);a.e.x=nx;a.e.y=ny;}
+}
+function endFold(q){
+  const f=gest.f;f.active=false;f.D.y+=G.camY-f.cam0;
+  const sp=hyp(q.vx,q.vy),vmax=1400*S,k=sp>vmax?vmax/sp:1;
+  let flung=false;
+  for(const a of f.att){
+    if(a.isW){G.wk.held=false;G.wk.vx=q.vx*k*a.w*0.6;G.wk.vy=q.vy*k*a.w*0.6;G.wk.flyTw=f.id;continue;}
+    if(a.e.st==='held'){a.e.st='walk';a.e.vx=q.vx*k*a.w*0.95;a.e.vy=q.vy*k*a.w*0.95;}
+  }
+  if(sp>300)flung=true;if(flung)SFX.fling();
+  if(hyp(f.D.x,f.D.y)<10*S&&f.att.length===0)G.stats.misFold++;
+  gest=null;
+}
+
+// 合
+function startPinch(){
+  // 第二根手指進來：取消還沒成形的撕／折
+  if(gest&&gest.type==='tear'){const c=gest.c;if(c.len<40*S){c.done=true;c.life=99;}else endTear();}
+  if(gest&&gest.type==='fold'){const q=ptrs.get(gest.id);if(q)endFold(q);}
+  const ids=[...ptrs.keys()].slice(0,2),a=ptrs.get(ids[0]),b=ptrs.get(ids[1]);
+  const id=newTwist('pinch');G.stats.pin++;
+  const p={id,ids,d0:Math.max(40*S,Math.abs(a.x-b.x)),cy:(a.y+b.y)/2+G.camY,band:T.band*S,close:0,target:0,active:true,snapped:false,t:0};
+  pinches.push(p);gest={type:'pinch',p};
+}
+function movePinch(){
+  const p=gest.p,a=ptrs.get(p.ids[0]),b=ptrs.get(p.ids[1]);if(!a||!b)return;
+  const d=Math.abs(a.x-b.x);p.target=clamp((p.d0-d)/(p.d0*0.6),0,1);
+}
+function endPinch(){gest.p.active=false;gest.p.target=0;gest=null;}
+
+// 走路者會自己繞過裂縫；只有整條路都被撕斷時才會掉進去
+function walkTarget(w){
+  const ly=w.y+60*S,c=cx(ly),h=effHW(ly)-w.r-4*S;
+  const near=G.cracks.filter(cr=>cr.w>3*S&&cr.pts.some(p=>p.y>w.y-30*S&&p.y<w.y+130*S));
+  if(!near.length)return c;
+  const free=x=>{for(const cr of near)for(const yy of[w.y+25*S,w.y+60*S,w.y+95*S])if(polyDist(x,yy,cr.pts)<cr.w*0.5+w.r+6*S)return false;return true;};
+  let best=null;for(let dx=0;dx<=h*2;dx+=8*S){for(const s of[1,-1]){const x=(dx?c+s*dx/2:c);if(Math.abs(x-c)>h)continue;if(free(x)){best=x;break;}}if(best!==null)break;}
+  return best===null?c:best;
+}
+
+// ---------- 更新 ----------
+function update(dt){
+  G.t+=dt;const w=G.wk;
+  checkPending();
+  // 走路者自動往下沉
+  if(!w.held){
+    const sp=hyp(w.vx,w.vy);
+    if(sp>40*S){w.x+=w.vx*dt;w.y+=w.vy*dt;const d=Math.exp(-3*dt);w.vx*=d;w.vy*=d;}
+    else{w.vx=0;w.vy=0;w.flyTw=0;}
+    w.y+=T.walk*S*dt;const tx=walkTarget(w);w.x+=clamp((tx-w.x)*2.2,-90*S,90*S)*dt;
+  }
+  w.inv=Math.max(0,w.inv-dt);
+  G.camY+= (w.y-H*0.3-G.camY)*Math.min(1,dt*4);
+
+  // 理智：光裡有怪會掉，平常慢慢回
+  const L=LIGHTS[lightIdx].r*S;let inLight=0;
+  for(const e of G.enemies)if(e.st!=='fall'&&e.st!=='dead'&&hyp(e.x-w.x,e.y-w.y)<L*0.85)inLight++;
+  const twisting=gest&&gest.type!=='pending';
+  G.san=clamp(G.san+(twisting?0:1.6)*dt-Math.min(2.2,inLight*0.35)*dt,0,100);if(G.san<G.sanMin)G.sanMin=G.san;
+
+  // 折：被抓的東西跟著手指
+  for(const f of G.folds){f.t+=dt;if(f.active)applyFold(f,dt);else{const k=Math.exp(-2.6*dt);f.D.x*=k;f.D.y*=k;}}
+  G.folds=G.folds.filter(f=>f.active||hyp(f.D.x,f.D.y)>0.5);
+
+  // 合：牆壁跟著手指，放手後慢慢退回（像濃墨）
+  for(const p of pinches){
+    p.t+=dt;
+    if(p.active)p.close+=(p.target-p.close)*Math.min(1,dt*14);else p.close=Math.max(0,p.close-dt*0.7);
+    if(p.active&&!p.snapped&&p.close>=0.9){
+      p.snapped=true;loseSan(12);SFX.snap();vib(60);shake=0.18;
+      for(const e of G.enemies)if(e.st!=='fall'&&e.st!=='dead'&&Math.abs(e.y-p.cy)<p.band*0.75)kill(e,'pinch',p.id);
+      if(Math.abs(w.y-p.cy)<p.band*0.75)hurtWalker(3,true,'被自己合攏的牆夾到了');
+    }
+  }
+  pinches=pinches.filter(p=>p.active||p.close>0.002);
+
+  // 裂縫：撕開 → 停留 → 像濃墨一樣慢慢合起來
+  for(const c of G.cracks){c.t+=dt;if(c.done)c.life+=dt;
+    const open=Math.min(1,c.t/0.12),close=c.life>T.crackLife?1-(c.life-T.crackLife)/T.crackClose:1;c.w=T.crackW*S*open*Math.max(0,close);}
+  G.cracks=G.cracks.filter(c=>c.w>0.5||!c.done||c.t<0.2);
+
+  // 敵人
+  const ens=G.enemies;
+  for(const e of ens){
+    if(e.st==='fall'||e.st==='dead'){e.t+=dt;continue;}
+    if(e.st==='held')continue;
+    const sp=hyp(e.vx,e.vy);
+    if(sp>T.flyV*S){e.x+=e.vx*dt;e.y+=e.vy*dt;const d=Math.exp(-2.4*dt);e.vx*=d;e.vy*=d;e.fly=true;}
+    else{e.fly=false;const dx=w.x-e.x,dy=w.y-e.y,dl=hyp(dx,dy)||1;e.vx=dx/dl*e.sp;e.vy=dy/dl*e.sp;e.x+=e.vx*dt;e.y+=e.vy*dt;}
+  }
+  // 互撞
+  for(let i=0;i<ens.length;i++){const a=ens[i];if(a.st==='fall'||a.st==='dead')continue;
+    for(let j=i+1;j<ens.length;j++){const b=ens[j];if(b.st==='fall'||b.st==='dead')continue;
+      const dx=b.x-a.x,dy=b.y-a.y,d=hyp(dx,dy),rr=a.r+b.r;if(d>=rr||d===0)continue;
+      const rel=hyp(a.vx-b.vx,a.vy-b.vy);
+      if(rel>T.smash*S&&(a.fly||b.fly||a.st==='held'||b.st==='held')){const tw=(a.fly||a.st==='held')?a.tw:b.tw;kill(a,'smash',tw);kill(b,'smash',tw);continue;}
+      const push=(rr-d)/2,nx=dx/d,ny=dy/d;
+      if(a.st!=='held'){a.x-=nx*push;a.y-=ny*push;}if(b.st!=='held'){b.x+=nx*push;b.y+=ny*push;}
+    }}
+  // 牆
+  for(const e of ens){if(e.st==='fall'||e.st==='dead')continue;
+    const c=cx(e.y),h=effHW(e.y),dx=e.x-c;
+    if(Math.abs(dx)>h-e.r){
+      const sp=hyp(e.vx,e.vy);
+      if(e.st!=='held'&&sp>T.wallSmash*S&&Math.abs(e.vx)>sp*0.35){kill(e,'smash',e.tw);continue;}
+      e.x=c+Math.sign(dx)*Math.max(0,h-e.r);if(e.st!=='held')e.vx*=-0.2;
+    }
+  }
+  // 裂縫吞噬
+  for(const cr of G.cracks){if(cr.w<4*S||cr.pts.length<2)continue;
+    for(const e of ens){if(e.st==='fall'||e.st==='dead'||e.st==='held')continue;if(polyDist(e.x,e.y,cr.pts)<cr.w*0.5+e.r*0.3)kill(e,'fall',e.fly?e.tw:cr.id);}
+    if(!w.held&&w.inv<=0&&polyDist(w.x,w.y,cr.pts)<cr.w*0.5+w.r*0.2)hurtWalker(2,true,'你撕斷了自己的路');
+  }
+  // 走路者撞牆
+  {const c=cx(w.y),h=effHW(w.y),dx=w.x-c;if(Math.abs(dx)>h-w.r){const sp=hyp(w.vx,w.vy);if(!w.held&&sp>T.wallSmash*S)hurtWalker(1,true,'被自己甩去撞牆');w.x=c+Math.sign(dx)*Math.max(0,h-w.r);w.vx*=-0.2;}}
+  // 被咬
+  for(const e of ens){if(e.st!=='walk'||e.fly)continue;const dx=e.x-w.x,dy=e.y-w.y,d=hyp(dx,dy);
+    if(d<e.r+w.r){if(w.inv<=0){hurtWalker(sanMult(),false);e.st='fall';e.t=0;splat(e.x,e.y,5,'#14261c');}else{const k=120*S/(d||1);e.vx=dx*k;e.vy=dy*k;e.tw=0;}}}
+  G.enemies=ens.filter(e=>!((e.st==='fall'||e.st==='dead')&&e.t>0.7)&&e.y>G.camY-200*S);
+
+  // 出怪
+  G.spawnT-=dt;
+  if(G.spawnT<=0){
+    G.group++;const n=G.group;
+    if(n===1)spawnGroup(3,'劃過地面：撕出裂縫，讓牠們跌下去');
+    else if(n===2)spawnGroup(4,'按住不動一下再拖：把牠們甩去互撞');
+    else if(n===3)spawnGroup(4,'兩指左右捏合：讓牆壁合攏夾碎牠們');
+    else spawnGroup(Math.min(6,3+Math.floor(G.t/75)+(Math.random()<0.3?1:0)));
+    G.spawnT=n<=3?9:Math.max(4.5,8.5-G.t/60);
+  }
+  if(G.hintT>0)G.hintT-=dt;
+
+  for(const f of G.floats)f.t+=dt;G.floats=G.floats.filter(f=>f.t<1.4);
+  for(const p of G.parts){p.t+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=0.9;p.vy*=0.9;}G.parts=G.parts.filter(p=>p.t<p.l);
+  if(shake>0)shake-=dt;
+  if(G.t>=300)endGame(true);
+}
+
+// ---------- 繪圖 ----------
+function warp(x,y,t){ // 世界座標 → 被扭曲後的螢幕座標
+  let sx=x,sy=y-G.camY;
+  const s=squeeze(y);if(s>0){const c=cx(y);sx=c+(sx-c)*(1-0.96*s);}
+  for(const f of G.folds){const d=hyp(x-f.P.x,y-f.P.y);if(d<f.R){const w=smooth(1-d/f.R)*0.85+0.15;sx+=f.D.x*w;sy+=f.D.y*w;}}
+  const insane=1-G.san/100;if(insane>0.05){sx+=Math.sin(y/38+t*1.2)*insane*7*S;sy+=Math.sin(x/45+t*0.9)*insane*4*S;}
+  return[sx,sy];
+}
+function draw(){
+  const t=G.t,w=G.wk,L=LIGHTS[lightIdx].r*S;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  let ox=0,oy=0;if(shake>0){ox=(Math.random()-.5)*10*S;oy=(Math.random()-.5)*10*S;}
+  ctx.translate(ox,oy);
+  ctx.fillStyle='#08130e';ctx.fillRect(-20,-20,W+40,H+40);
+
+  // 地面網格（扭曲的樣子主要看這個）
+  const step=34*S,y0=Math.floor((G.camY-step*2)/step)*step,y1=G.camY+H+step*2;
+  ctx.strokeStyle='rgba(80,150,118,0.32)';ctx.lineWidth=1;
+  ctx.beginPath();
+  for(let y=y0;y<=y1;y+=step){for(let x=-step;x<=W+step;x+=step/2){const[a,b]=warp(x,y,t);x===-step?ctx.moveTo(a,b):ctx.lineTo(a,b);}}
+  for(let x=-step;x<=W+step;x+=step){for(let y=y0;y<=y1;y+=step/2){const[a,b]=warp(x,y,t);y===y0?ctx.moveTo(a,b):ctx.lineTo(a,b);}}
+  ctx.stroke();
+
+  // 墨淵裂縫
+  for(const c of G.cracks){if(c.pts.length<2)continue;
+    ctx.lineCap='round';ctx.lineJoin='round';
+    for(const [lw,col] of [[c.w+6*S,'rgba(20,60,44,0.55)'],[c.w,'#000'],[Math.max(0,c.w-8*S),'#010302']]){
+      if(lw<=0)continue;ctx.strokeStyle=col;ctx.lineWidth=lw;ctx.beginPath();
+      c.pts.forEach((p,i)=>{const wob=Math.sin(i*1.7+t*0.5)*1.5*S;const[a,b]=warp(p.x+wob,p.y,t);i?ctx.lineTo(a,b):ctx.moveTo(a,b);});ctx.stroke();}
+  }
+
+  // 牆（濃墨，邊緣緩慢爬動）
+  ctx.fillStyle='#020604';ctx.strokeStyle='rgba(40,90,66,0.85)';ctx.lineWidth=3*S;
+  for(const side of[-1,1]){
+    ctx.beginPath();const ys=G.camY-30,ye=G.camY+H+30;
+    ctx.moveTo(side<0?-40:W+40,ys-G.camY);
+    for(let y=ys;y<=ye;y+=8*S){const wob=Math.sin(y/23+t*0.55)*3*S+Math.sin(y/9-t*0.3)*1.4*S;const x=cx(y)+side*(effHW(y)+wob);ctx.lineTo(x,y-G.camY);}
+    ctx.lineTo(side<0?-40:W+40,ye-G.camY);ctx.closePath();ctx.fill();
+    ctx.beginPath();for(let y=ys;y<=ye;y+=8*S){const wob=Math.sin(y/23+t*0.55)*3*S+Math.sin(y/9-t*0.3)*1.4*S;const x=cx(y)+side*(effHW(y)+wob);y===ys?ctx.moveTo(x,y-G.camY):ctx.lineTo(x,y-G.camY);}ctx.stroke();
+  }
+
+  // 墨點
+  for(const p of G.parts){ctx.globalAlpha=1-p.t/p.l;ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(p.x,p.y-G.camY,p.r,0,6.28);ctx.fill();}ctx.globalAlpha=1;
+
+  // 深潛者
+  for(const e of G.enemies){
+    const sx=e.x,sy=e.y-G.camY;let r=e.r,a=1;
+    if(e.st==='fall'){r*=Math.max(0,1-e.t/0.6);a=1-e.t/0.7;}else if(e.st==='dead'){a=Math.max(0,1-e.t/0.25);r*=1+e.t;}
+    if(r<=0.5||a<=0)continue;ctx.globalAlpha=a;
+    ctx.fillStyle=e.st==='held'?'#55806a':'#3e5c4b';ctx.strokeStyle='#0c1a13';ctx.lineWidth=2*S;
+    const wb=Math.sin(t*6+e.wob)*1.2*S;
+    ctx.beginPath();ctx.ellipse(sx,sy,r,r*0.92+wb*0.3,0,0,6.28);ctx.fill();ctx.stroke();
+    const dx=w.x-e.x,dy=w.y-e.y,dl=hyp(dx,dy)||1;
+    ctx.fillStyle='#d8f0a8';for(const s of[-1,1]){ctx.beginPath();ctx.arc(sx+dx/dl*r*0.45-dy/dl*r*0.38*s,sy+dy/dl*r*0.45+dx/dl*r*0.38*s,r*0.2,0,6.28);ctx.fill();}
+    ctx.globalAlpha=1;
+  }
+
+  // 抓起地面的手指圈
+  if(gest&&gest.type==='fold'){const f=gest.f;const q=ptrs.get(gest.id);if(q){ctx.strokeStyle='rgba(159,216,255,0.6)';ctx.lineWidth=2*S;ctx.setLineDash([6*S,6*S]);ctx.beginPath();ctx.arc(q.x,q.y,f.R*0.55,0,6.28);ctx.stroke();ctx.setLineDash([]);}}
+  if(gest&&gest.type==='pending'){const q=ptrs.get(gest.id);if(q){const k=clamp((performance.now()-q.t0)/T.grabDelay,0,1);ctx.strokeStyle='rgba(159,216,255,0.5)';ctx.lineWidth=3*S;ctx.beginPath();ctx.arc(q.x,q.y,26*S,-1.57,-1.57+6.28*k);ctx.stroke();}}
+
+  // 走路者
+  const ws=w.y-G.camY,blink=w.inv>0&&Math.floor(w.inv*12)%2===0;
+  if(!blink){ctx.fillStyle='#e8f2ff';ctx.beginPath();ctx.arc(w.x,ws,w.r,0,6.28);ctx.fill();ctx.fillStyle='#7fb8ff';ctx.beginPath();ctx.arc(w.x,ws+w.r*0.9,w.r*0.38,0,6.28);ctx.fill();}
+
+  // 黑暗與藍光：只有光照得到的地方看得清楚
+  dctx.setTransform(DPR,0,0,DPR,0,0);dctx.globalCompositeOperation='source-over';dctx.clearRect(0,0,W,H);
+  dctx.fillStyle='rgba(1,4,3,0.95)';dctx.fillRect(0,0,W,H);
+  dctx.globalCompositeOperation='destination-out';
+  const flick=1+Math.sin(t*7.3)*0.015+Math.sin(t*2.1)*0.02,LR=L*flick*(0.85+0.15*G.san/100);
+  let g=dctx.createRadialGradient(w.x+ox,ws+oy,0,w.x+ox,ws+oy,LR);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(0.55,'rgba(0,0,0,0.92)');g.addColorStop(1,'rgba(0,0,0,0)');
+  dctx.fillStyle=g;dctx.fillRect(0,0,W,H);
+  ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(dk,0,0);ctx.setTransform(DPR,0,0,DPR,0,0);ctx.translate(ox,oy);
+  ctx.globalCompositeOperation='lighter';
+  g=ctx.createRadialGradient(w.x,ws,0,w.x,ws,LR);g.addColorStop(0,'rgba(50,100,220,0.26)');g.addColorStop(1,'rgba(50,100,220,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation='source-over';
+  // 光外：只剩微弱的眼睛
+  for(const e of G.enemies){if(e.st!=='walk'&&e.st!=='held')continue;const d=hyp(e.x-w.x,e.y-w.y);if(d<LR*0.7)continue;
+    const sx=e.x,sy=e.y-G.camY,dx=w.x-e.x,dy=w.y-e.y,dl=d||1,a=clamp((d-LR*0.7)/(LR*0.3),0,1)*0.42;
+    ctx.fillStyle=`rgba(200,235,160,${a})`;for(const s of[-1,1]){ctx.beginPath();ctx.arc(sx+dx/dl*e.r*0.45-dy/dl*e.r*0.38*s,sy+dy/dl*e.r*0.45+dx/dl*e.r*0.38*s,e.r*0.18,0,6.28);ctx.fill();}}
+  // 低理智：視野邊緣收縮
+  const ins=1-G.san/100;if(ins>0.2){g=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*(0.6-ins*0.25),W/2,H/2,Math.max(W,H)*0.75);g.addColorStop(0,'rgba(10,30,20,0)');g.addColorStop(1,`rgba(10,30,20,${ins*0.7})`);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);}
+
+  // 浮字
+  ctx.textAlign='center';
+  for(const f of G.floats){const a=1-f.t/1.4;ctx.globalAlpha=a;ctx.font=`${f.big?'bold ':''}${(f.big?20:15)*S}px system-ui,sans-serif`;ctx.fillStyle=f.col;ctx.fillText(f.txt,f.x,f.y-G.camY-f.t*28*S);}ctx.globalAlpha=1;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  drawHUD();
+}
+function drawHUD(){
+  const top=Math.max(10,safeTop())+4,pad=14*S;
+  ctx.fillStyle='rgba(2,6,4,0.6)';ctx.fillRect(0,0,W,top+40);
+  // 理智
+  const bw=W*0.42;ctx.fillStyle='rgba(60,100,80,0.35)';ctx.fillRect(pad,top+6,bw,10);
+  ctx.fillStyle=G.san>50?'#6fb6ff':G.san>25?'#7fd0c0':'#9fe0a0';ctx.fillRect(pad,top+6,bw*G.san/100,10);
+  ctx.font=`12px system-ui,sans-serif`;ctx.textAlign='left';ctx.fillStyle='#bfe0d0';
+  ctx.fillText(`理智 ${Math.round(G.san)}　被咬傷害 ×${sanMult().toFixed(1)}`,pad,top+32);
+  // 生命
+  ctx.textAlign='right';ctx.font=`bold 15px system-ui,sans-serif`;ctx.fillStyle='#e8f2ff';
+  ctx.fillText(`生命 ${Math.ceil(G.wk.hp)} / 16`,W-pad,top+17);
+  const rem=Math.max(0,300-G.t),m=Math.floor(rem/60),s=Math.floor(rem%60);
+  ctx.font=`12px system-ui,sans-serif`;ctx.fillStyle='#bfe0d0';ctx.fillText(`離醒來 ${m}:${String(s).padStart(2,'0')}`,W-pad,top+32);
+  // 提示
+  if(G.hintT>0&&G.hint){const a=Math.min(1,G.hintT);ctx.globalAlpha=a;ctx.textAlign='center';ctx.font=`bold ${16*S}px system-ui,sans-serif`;
+    const y=H-Math.max(20,safeBottom())-40*S,tw=ctx.measureText(G.hint).width+28;ctx.fillStyle='rgba(10,24,40,0.85)';ctx.fillRect(W/2-tw/2,y-24*S,tw,36*S);
+    ctx.fillStyle='#cfe8ff';ctx.fillText(G.hint,W/2,y);ctx.globalAlpha=1;}
+  if(countdown>0){ctx.textAlign='center';ctx.font=`bold ${64*S}px system-ui,sans-serif`;ctx.fillStyle='#cfe8ff';ctx.fillText(Math.ceil(countdown),W/2,H/2);}
+}
+let _st=null;function safeTop(){if(_st===null){const d=document.createElement('div');d.style.cssText='position:fixed;top:env(safe-area-inset-top);bottom:env(safe-area-inset-bottom)';document.body.appendChild(d);const r=d.getBoundingClientRect();_st=[r.top,window.innerHeight-r.bottom];d.remove();}return _st[0];}
+function safeBottom(){safeTop();return _st[1];}
+
+// ---------- 流程 ----------
+const $=id=>document.getElementById(id);
+function show(id,on){$(id).classList.toggle('hidden',!on);}
+function start(){ac();newGame();running=true;paused=false;countdown=0;show('ovStart',false);show('ovEnd',false);show('ovPause',false);show('btns',true);ptrs.clear();gest=null;}
+function endGame(woke){
+  if(G.over)return;G.over=true;running=false;show('btns',false);
+  const st=G.stats,kills=st.fall+st.smash+st.pinch;
+  $('eTitle').textContent=woke?'你醒了':'永遠醒不來';
+  const tm=Math.floor(G.t);$('eSub').textContent=woke?'撐過了 5 分鐘的夢':`沉了 ${Math.floor(tm/60)} 分 ${tm%60} 秒`;
+  const best=store.get('best',0);if(st.best>best)store.set('best',st.best);
+  const rows=[['打倒深潛者',kills],['　跌進裂縫',st.fall],['　甩去撞碎',st.smash],['　牆壁夾碎',st.pinch],['一扭最多打倒',st.best+'（紀錄 '+Math.max(best,st.best)+'）'],
+    ['撕／折／合 次數',`${st.tear}／${st.fold}／${st.pin}`],['扭到自己',st.self+' 次'],['手勢可能被誤判',(st.misTear+st.misFold)+' 次'],['最低理智',Math.round(G.sanMin)]];
+  $('eStats').innerHTML=rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+  $('eNote').textContent='「手勢可能被誤判」是指很短的裂縫（可能想折卻變成撕），或按住了卻沒拖到任何東西。';
+  setTimeout(()=>show('ovEnd',true),woke?300:900);
+}
+function setPaused(p,why){if(!running)return;paused=p;show('ovPause',p);$('pTitle').textContent=why||'暫停';if(p){ptrs.clear();if(gest&&gest.type==='fold')gest.f.active=false;if(gest&&gest.type==='pinch')endPinch();gest=null;try{AC&&AC.suspend()}catch(e){}}else{countdown=3;ac();}}
+$('bStart').onclick=start;$('bAgain').onclick=start;$('bHelp').onclick=()=>{show('ovEnd',false);show('ovStart',true);};
+$('bPause').onclick=()=>setPaused(true);$('bResume').onclick=()=>setPaused(false);
+function lightLabel(){$('bLight').textContent='燈：'+LIGHTS[lightIdx].n;}lightLabel();
+$('bLight').onclick=()=>{lightIdx=(lightIdx+1)%3;store.set('light',lightIdx);lightLabel();};
+function muteLabel(){$('bMute').textContent=muted?'聲：關':'聲：開';}muteLabel();
+$('bMute').onclick=()=>{muted=!muted;store.set('muted',muted);muteLabel();if(master)master.gain.value=muted?0:0.55;};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&running&&!paused)setPaused(true,'已暫停');});
+document.addEventListener('gesturestart',e=>e.preventDefault());
+document.addEventListener('touchmove',e=>{if(!(e.target.closest&&e.target.closest('.ov')))e.preventDefault();},{passive:false});
+
+let last=performance.now();
+function frame(now){
+  let dt=Math.min(0.033,(now-last)/1000);last=now;
+  if(running&&!paused){
+    if(countdown>0){countdown-=dt;}
+    else if(hitstop>0){hitstop-=dt;}
+    else update(dt);
+  }
+  if(G)draw();else{ctx.setTransform(DPR,0,0,DPR,0,0);ctx.fillStyle='#020403';ctx.fillRect(0,0,W,H);}
+  requestAnimationFrame(frame);
+}
+newGame();requestAnimationFrame(frame);
+// 測試用：快轉模擬
+window.__dw={step(sec){for(let i=0;i<sec*60&&!G.over;i++)update(1/60);return{t:G.t,hp:G.wk.hp,san:G.san,en:G.enemies.length,over:G.over,stats:G.stats}},get G(){return G},start};
+</script>
+</body>
+</html>
